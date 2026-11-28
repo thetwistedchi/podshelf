@@ -540,18 +540,88 @@ def refresh_and_queue_latest(pids, replace: bool = False):
     return total
 
 
-def retag_podcast(pid: int):
+class RetagJobs:
+    """Progress of running "update files" jobs (rename, tags, covers) for the UI."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.jobs: dict[int, dict] = {}
+        self.next_id = 1
+
+    def start(self, label: str, total: int) -> int:
+        with self.lock:
+            jid = self.next_id
+            self.next_id += 1
+            self.jobs[jid] = {"id": jid, "label": label, "total": total, "done": 0, "failed": 0,
+                              "current": "", "started": time.time(), "finished": None}
+            return jid
+
+    def step(self, jid, current=None, failed=False):
+        with self.lock:
+            j = self.jobs.get(jid)
+            if j:
+                j["done"] += 1
+                j["failed"] += 1 if failed else 0
+                if current is not None:
+                    j["current"] = current
+
+    def current(self, jid, text):
+        with self.lock:
+            if jid in self.jobs:
+                self.jobs[jid]["current"] = text
+
+    def finish(self, jid):
+        with self.lock:
+            if jid in self.jobs:
+                self.jobs[jid]["finished"] = time.time()
+
+    def snapshot(self, keep_finished=60):
+        now = time.time()
+        with self.lock:
+            for jid in [k for k, j in self.jobs.items() if j["finished"] and now - j["finished"] > keep_finished]:
+                del self.jobs[jid]
+            out = []
+            for j in self.jobs.values():
+                s = dict(j)
+                elapsed = (j["finished"] or now) - j["started"]
+                s["eta"] = (int(elapsed / j["done"] * (j["total"] - j["done"]))
+                            if j["done"] and not j["finished"] and j["total"] > j["done"] else None)
+                out.append(s)
+            return out
+
+
+retag_jobs = RetagJobs()
+
+
+def count_files(pid=None) -> int:
+    sql = "SELECT COUNT(*) n FROM episodes WHERE status='done'" + (" AND podcast_id=?" if pid else "")
+    return db.one(sql, (pid,) if pid else ())["n"]
+
+
+def retag_podcast(pid: int, job: int | None = None):
     """Re-apply naming, folders, tags and covers to every downloaded file."""
     p = db.one("SELECT * FROM podcasts WHERE id=?", (pid,))
+    if not p:
+        return 0
+    own_job = job is None
+    if own_job:
+        job = retag_jobs.start(f"Updating files: {feeds.ptitle(p)}", count_files(pid))
+    retag_jobs.current(job, feeds.ptitle(p))
     feeds.save_cover(p)
     n = 0
-    with feeds.http_client(30) as client:
-        for ep in db.query("SELECT id FROM episodes WHERE podcast_id=? AND status='done'", (pid,)):
-            try:
-                retag_episode(ep["id"], client)
-                n += 1
-            except Exception as e:
-                log.warning("retag episode %s failed: %s", ep["id"], e)
+    try:
+        with feeds.http_client(30) as client:
+            for ep in db.query("SELECT id FROM episodes WHERE podcast_id=? AND status='done'", (pid,)):
+                try:
+                    retag_episode(ep["id"], client)
+                    n += 1
+                    retag_jobs.step(job)
+                except Exception as e:
+                    log.warning("retag episode %s failed: %s", ep["id"], e)
+                    retag_jobs.step(job, failed=True)
+    finally:
+        if own_job:
+            retag_jobs.finish(job)
     return n
 
 

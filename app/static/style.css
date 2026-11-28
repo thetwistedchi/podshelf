@@ -387,3 +387,17 @@ body.selecting .tile:hover { transform: none; }
 .selectbar strong { margin-right: .4rem; }
 body.selecting main { padding-bottom: 7rem; }
 .remove-list { margin: 0; padding-left: 1.2rem; max-height: 220px; overflow: auto; }
+
+/* ---------- file update indicator ---------- */
+.jobpill { display: flex; align-items: center; gap: .5rem; padding: .3rem .7rem; border-radius: 99px; font-size: .82rem;
+  background: rgb(79 216 255 / .1); color: var(--cyan); border: 1px solid rgb(79 216 255 / .35); max-width: 46vw; min-width: 0; }
+.jobpill-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jobpill-icon { display: inline-block; animation: jobspin 1.4s linear infinite; }
+.jobpill.done .jobpill-icon { animation: none; }
+.jobpill.done { background: var(--ok-soft); color: var(--ok); border-color: rgb(92 255 200 / .35); }
+.jobpill.warn { background: var(--warn-soft); color: var(--warn); border-color: rgb(255 209 102 / .35); }
+.jobpill-bar { width: 70px; height: 4px; border-radius: 99px; background: rgb(255 255 255 / .12); overflow: hidden; flex-shrink: 0; }
+.jobpill-bar span { display: block; height: 100%; background: var(--grad); transition: width .5s ease; }
+.jobpill.done .jobpill-bar { display: none; }
+@keyframes jobspin { to { transform: rotate(360deg); } }
+@media (max-width: 700px) { .jobpill { order: 3; max-width: 100%; } .jobpill-bar { display: none; } }
