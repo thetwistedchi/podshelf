@@ -68,11 +68,15 @@ def _retag_everything(reason="one-time"):
 
 def _retag_all(reason):
     log.info("updating tags of all downloaded episodes (%s)", reason)
-    for r in db.query("SELECT id FROM podcasts"):
-        try:
-            downloader.retag_podcast(r["id"])
-        except Exception as e:
-            log.warning("retag of podcast %s failed: %s", r["id"], e)
+    job = downloader.retag_jobs.start("Updating all files", downloader.count_files())
+    try:
+        for r in db.query("SELECT id FROM podcasts ORDER BY COALESCE(title_override, title) COLLATE NOCASE"):
+            try:
+                downloader.retag_podcast(r["id"], job)
+            except Exception as e:
+                log.warning("retag of podcast %s failed: %s", r["id"], e)
+    finally:
+        downloader.retag_jobs.finish(job)
     db.set_setting("tag_version", config.TAG_VERSION)
     log.info("tags updated")
 
@@ -761,7 +765,8 @@ def status():
         active.append({"id": r["id"], "title": r["title"], "podcast": r["ptitle"],
                        "done": pr.get("done", 0), "total": pr.get("total", 0), "speed": pr.get("speed", 0)})
     refreshing = [r["id"] for r in db.query("SELECT id FROM podcasts") if feeds.is_refreshing(r["id"])]
-    return {"counts": queue_counts(), "active": active, "refreshing": refreshing}
+    return {"counts": queue_counts(), "active": active, "refreshing": refreshing,
+            "retag": downloader.retag_jobs.snapshot()}
 
 
 # ---------------------------------------------------------------- settings / import

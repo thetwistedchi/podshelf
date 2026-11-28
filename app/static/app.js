@@ -249,6 +249,8 @@
         }
       });
 
+      renderJobs(s.retag || []);
+
       const nowRefreshing = new Set(s.refreshing);
       const hero = $('.hero[data-podcast]');
       if (hero) {
@@ -266,6 +268,32 @@
       }
     } catch (e) { /* network hiccup, try again next round */ }
   }
+  function fmtEta(sec) {
+    if (sec == null) return '';
+    if (sec < 60) return ' · <1 min left';
+    const m = Math.round(sec / 60);
+    return m < 60 ? ` · ~${m} min left` : ` · ~${Math.floor(m / 60)} h ${m % 60} min left`;
+  }
+  function renderJobs(jobs) {
+    const pill = $('#jobpill');
+    if (!pill) return;
+    const running = jobs.filter((j) => !j.finished);
+    const shown = running.length ? running.reduce((a, b) => (b.total > a.total ? b : a)) : jobs[jobs.length - 1];
+    if (!shown) { pill.hidden = true; return; }
+    pill.hidden = false;
+    const done = !!shown.finished;
+    pill.classList.toggle('done', done);
+    pill.classList.toggle('warn', done && shown.failed > 0);
+    $('.jobpill-icon', pill).textContent = done ? (shown.failed ? '!' : '✓') : '⟳';
+    const pct = shown.total ? Math.min(100, (shown.done / shown.total) * 100) : 100;
+    $('.jobpill-bar span', pill).style.width = (done ? 100 : pct) + '%';
+    $('.jobpill-text', pill).textContent = done
+      ? `Files updated (${shown.done - shown.failed} of ${shown.total}${shown.failed ? `, ${shown.failed} failed` : ''})`
+      : `${shown.label} ${shown.done} / ${shown.total}`;
+    pill.title = done ? shown.label
+      : `${shown.label}\nNow: ${shown.current || '…'}${fmtEta(shown.eta).replace(' · ', '\n')}${running.length > 1 ? `\n${running.length - 1} more job(s) running` : ''}`;
+  }
+
   setInterval(poll, 3000);
   poll();
 
